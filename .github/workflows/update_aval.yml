@@ -5,6 +5,13 @@ on:
     - cron: '0 6 * * *'   # 3 AM Argentina (UTC-3) — adelantado para compensar delays de GitHub Actions
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: actualizar-planillas-aval
+  cancel-in-progress: false
+
 jobs:
   descargar-planillas:
     runs-on: ubuntu-latest
@@ -22,7 +29,7 @@ jobs:
 
       - name: Instalar dependencias
         run: |
-          pip install requests playwright openpyxl
+          pip install requests playwright openpyxl xlrd==2.0.1
           playwright install chromium
 
       - name: Ejecutar script de descarga
@@ -34,15 +41,32 @@ jobs:
           ls -lh data/
 
       - name: Commit y push
+        id: publicar-planillas
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Actions Bot"
-          git add -f data/AVAL_*.xls
-          git diff --staged --quiet || git commit -m "🤖 Auto-update planillas AVAL $(date +'%Y-%m-%d')"
+          git add -f data/AVAL_*.xls data/config.json
+          git diff --staged --quiet || git commit -m "🤖 Auto-update planillas AVAL + TC $(date +'%Y-%m-%d')"
+          git pull --rebase origin main
           git push
 
+      - name: Revisar estados y alertar indisponibilidades
+        env:
+          AVAL_ALERT_TO: ${{ vars.AVAL_ALERT_TO }}
+          AVAL_ALERT_FROM: ${{ vars.AVAL_ALERT_FROM }}
+          AVAL_DASHBOARD_URL: ${{ vars.AVAL_DASHBOARD_URL }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/alertas_estados.py --send
+
+      - name: Esperar publicación de GitHub Pages
+        if: ${{ !cancelled() && steps.publicar-planillas.outcome == 'success' }}
+        run: sleep 90
+
       - name: Enviar resumen por mail
+        if: ${{ !cancelled() && steps.publicar-planillas.outcome == 'success' }}
         env:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GITHUB_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: python scripts/send_resumen.py
+
