@@ -1,0 +1,9 @@
+{
+  "deliveries": {
+    "2026-12-03:e5dff27b78405efa539b5a990c937babc7225ccb5f4385a90873dfe6b92c2c95:draggio@aconcaguaenergia.com": {
+      "status": "pending",
+      "reserved_at": "2026-12-03T17:27:27.727254-03:00",
+      "cutoff": "2026-12-01"
+    }
+  }
+}
