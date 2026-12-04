@@ -1,0 +1,177 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Estados operativos · Alto Valle</title><style>
+:root{--text:#132b46;--muted:#788495;--accent:#2344b3;--success:#13755b;--danger:#b45042;--warn:#94641d;--purple:#7487b8;--border:#e2ded3;--border2:#d3cebf;--surface2:#fcfaf6;--mono:monospace}
+*{box-sizing:border-box}body{margin:0;background:white;color:var(--text);font:14px/1.5 Arial,sans-serif}h1{font-size:22px;margin:4px 0}.report-header{border-left:4px solid #2344b3;padding:8px 14px;margin-bottom:18px}.report-header p{margin:3px 0;color:var(--muted);font-size:12px}.report-header strong{color:#2344b3}.report-period{float:right;background:#eaeefb;color:#2344b3;padding:4px 12px;border-radius:12px;font-weight:bold}#estop-content>div[style*="display:grid"]{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important}
+@page{size:A4 landscape;margin:12mm 10mm}body{print-color-adjust:exact;-webkit-print-color-adjust:exact}thead{display:table-header-group}tr{break-inside:avoid}#estop-content>div[style*="display:grid"]>div{break-inside:avoid}.operating-hourly{break-before:page}.operating-hours+.operating-hours{break-before:page}.operating-hours table{width:100%!important;min-width:0!important;table-layout:fixed}.operating-hours th,.operating-hours td{min-width:0!important;padding:2px 1px!important;height:15px!important}.operating-hours td span{font-size:8.5px!important}.operating-hours th:first-child,.operating-hours td:first-child{width:42px}div[style*="overflow"]{overflow:visible!important}
+</style></head><body><header class="report-header"><span class="report-period">__MONTH_LABEL__</span><strong>ACONCAGUA ENERGÍA · CENTRAL TÉRMICA ALTO VALLE</strong><h1>Estado Operativo</h1><p>Horas por estado · último día informado: __CUTOFF__ · revisión: __GENERATED__ (Argentina)</p><p>Información postoperativa. TG23, TG22, TV11 y TV12.</p></header><main id="estop-content"></main><script>
+const DATA=__OPERATING_DATA__,MONTH=DATA.month;
+const MKEYS=['TG23','TG22','TV11','TV12'];
+const ESTKEYS=Object.fromEntries(MKEYS.map(m=>[m,'AVAL'+m+'-EST_REMUN']));
+const getRows=key=>DATA.sheets[key]||[];
+const fmtDate=day=>day.slice(8,10)+'-'+day.slice(5,7);
+const EST_LABELS={
+  'lib': {label:'Sin generación',   color:'var(--muted)'},
+  'COP': {label:'Costo Operativo',  color:'var(--warn)'},
+  'i-i': {label:'Indisponible',     color:'var(--danger)'},
+  'i-s': {label:'Indisponibilidad acordada', color:'var(--danger)'},
+  'Arr': {label:'Arranque',         color:'var(--purple)'},
+  '===': {label:'Operación normal', color:'var(--success)'},
+};
+const EST_ORDER=['===','lib','COP','Arr','i-i','i-s'];
+
+function buildEstOperativo(){
+  const cont=document.getElementById('estop-content');
+
+  // Count hours per state per machine
+  const machineData={};
+  let totalHours=0;
+
+  MKEYS.forEach(m=>{
+    const rows=getRows(ESTKEYS[m]);
+    const counts={};
+    EST_ORDER.forEach(s=>counts[s]=0);
+    counts['otro']=0;
+    let total=0;
+
+    rows.forEach(r=>{
+      const hrs=r.h||Array(24).fill('lib');
+      hrs.forEach(v=>{
+        const s=String(v||'lib').trim();
+        if(counts[s]!==undefined) counts[s]++;
+        else counts['otro']++;
+        total++;
+      });
+    });
+
+    machineData[m]={counts,total};
+    if(!totalHours) totalHours=total;
+  });
+
+  const fmt=n=>Math.round(n).toLocaleString('es-AR');
+  const pct=(n,t)=>t?Math.round(n/t*100)+'%':'—';
+
+  // ── Resumen general (sum across all machines) ──
+  const sumCounts={};
+  EST_ORDER.forEach(s=>sumCounts[s]=0);
+  sumCounts['otro']=0;
+  let sumTotal=0;
+  MKEYS.forEach(m=>{
+    const {counts,total}=machineData[m];
+    Object.keys(counts).forEach(s=>{sumCounts[s]=(sumCounts[s]||0)+counts[s];});
+    sumTotal+=total;
+  });
+
+  let summaryHtml=`
+  <div style="margin-bottom:20px">
+    <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:10px">Resumen — todas las máquinas (${fmt(sumTotal)} horas-máquina)</div>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+      ${EST_ORDER.map(s=>{
+        const info=EST_LABELS[s]||{label:s,color:'var(--muted)'};
+        const n=sumCounts[s]||0;
+        return `<div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 16px;min-width:140px">
+          <div style="font-size:10px;color:${info.color};font-weight:600;text-transform:uppercase;letter-spacing:.06em">${info.label}</div>
+          <div style="font-size:22px;font-weight:700;color:var(--text);font-family:var(--mono)">${fmt(n)}</div>
+          <div style="font-size:11px;color:var(--muted)">${pct(n,sumTotal)} del total</div>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>`;
+
+  // ── Per-machine detail ──
+  let detailHtml=MKEYS.map(m=>{
+    const {counts,total}=machineData[m];
+    const rows=EST_ORDER.map(s=>{
+      const info=EST_LABELS[s]||{label:s,color:'var(--muted)'};
+      const n=counts[s]||0;
+      return `<tr>
+        <td style="padding:6px 12px;font-size:12px;color:${info.color};font-weight:500">${info.label}</td>
+        <td style="padding:6px 12px;font-size:12px;font-family:var(--mono);text-align:right;color:var(--text)">${fmt(n)}</td>
+        <td style="padding:6px 12px;font-size:12px;text-align:right;color:var(--muted)">${pct(n,total)}</td>
+      </tr>`;
+    }).join('');
+
+    const normal=counts['===']||0;
+    const indisp=(counts['i-i']||0)+(counts['i-s']||0);
+    const dispPct=total?Math.round((total-indisp)/total*100):0;
+
+    return `<div style="margin-bottom:20px">
+      <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:8px;display:flex;align-items:center;gap:12px">
+        ${m}
+        <span style="font-size:11px;font-weight:400;color:var(--muted)">${fmt(total)} horas totales</span>
+        <span style="font-size:11px;font-weight:600;color:${dispPct>=90?'var(--success)':'var(--warn)'}">Disp. ${dispPct}%</span>
+      </div>
+      <table style="border-collapse:collapse;background:var(--surface2);border-radius:6px;overflow:hidden;min-width:280px">
+        <thead><tr>
+          <th style="padding:6px 12px;font-size:10px;color:var(--muted);text-align:left;font-weight:600;letter-spacing:.06em;text-transform:uppercase">Estado</th>
+          <th style="padding:6px 12px;font-size:10px;color:var(--muted);text-align:right;font-weight:600;letter-spacing:.06em;text-transform:uppercase">Horas</th>
+          <th style="padding:6px 12px;font-size:10px;color:var(--muted);text-align:right;font-weight:600;letter-spacing:.06em;text-transform:uppercase">%</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+  }).join('');
+
+  // ── Hourly state table per machine ──
+  const [_y2,_m2]=MONTH.split('_').map(Number);
+  const _lastDay2=new Date(_y2,_m2,0).getDate();
+  const monthDates2=Array.from({length:_lastDay2},(_,i)=>{
+    const d=i+1; return `${_y2}-${String(_m2).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  });
+
+  const STATE_COLORS={
+    '===':'var(--success)','COP':'var(--warn)','COE':'#f97316','lib':'var(--border2)',
+    'i-i':'var(--danger)','i-s':'var(--danger)','Arr':'#a855f7','GEN':'#6366f1','CMB':'#0ea5e9',
+  };
+  const STATE_BG={
+    '===':'rgba(34,197,94,0.15)','COP':'rgba(245,158,11,0.15)','COE':'rgba(249,115,22,0.15)',
+    'lib':'','i-i':'rgba(239,68,68,0.12)','i-s':'rgba(239,68,68,0.12)','Arr':'rgba(168,85,247,0.15)',
+    'GEN':'rgba(99,102,241,0.15)','CMB':'rgba(14,165,233,0.15)',
+  };
+
+  let hourlyHtml=`<div class="operating-hourly" style="margin-top:28px;border-top:1px solid var(--border);padding-top:20px">
+    <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:14px">Estado hora a hora — todas las máquinas</div>`;
+
+  MKEYS.forEach(m=>{
+    const estRows=getRows(ESTKEYS[m]);
+    hourlyHtml+=`<div class="operating-hours" style="margin-bottom:20px">
+      <div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:6px">${m}</div>
+      <div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:10px;min-width:900px">
+        <thead><tr>
+          <th style="padding:3px 8px;color:var(--muted);text-align:left;white-space:nowrap">Fecha</th>
+          ${Array.from({length:24},(_,i)=>`<th style="padding:3px 4px;color:var(--muted);text-align:center;min-width:26px">${i+1}</th>`).join('')}
+        </tr></thead><tbody>`;
+
+    monthDates2.forEach(fecha=>{
+      const r=estRows.find(x=>x.fecha===fecha);
+      const hrsRaw=r?.h||Array(24).fill(r?'===':null);
+      // Siempre 24 celdas por día; se muestran TODOS los días del mes,
+      // aunque la máquina no haya sido despachada o no haya dato (celda vacía)
+      const hrs=Array.from({length:24},(_,i)=>hrsRaw[i]??null);
+      hourlyHtml+=`<tr>
+        <td style="padding:3px 8px;color:var(--muted);white-space:nowrap;font-size:10px">${fmtDate(fecha)}</td>`;
+      hrs.forEach(v=>{
+        const vacia=(v===null||v===undefined||String(v).trim()==='');
+        const s=vacia?'lib':String(v).trim();
+        const bg=vacia?'rgba(100,100,100,0.08)':(STATE_BG[s]||'rgba(100,100,100,0.1)');
+        const col=STATE_COLORS[s]||'var(--muted)';
+        const label=s==='lib'?'':s==='==='?'OK':s;
+        const tip=vacia?'sin estado / sin despacho':s==='i-s'?'i-s · Indisponibilidad acordada':s;
+        hourlyHtml+=`<td title="${tip}" style="padding:2px 3px;min-width:26px;height:20px;text-align:center;background:${bg};border:1px solid var(--border2)">
+          <span style="font-size:9px;font-weight:600;color:${col}">${label}</span>
+        </td>`;
+      });
+      hourlyHtml+='</tr>';
+    });
+    hourlyHtml+='</tbody></table></div></div>';
+  });
+  hourlyHtml+='</div>';
+
+  cont.innerHTML=`
+    ${summaryHtml}
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px">
+      ${detailHtml}
+    </div>
+    ${hourlyHtml}`;
+}
+
+
+buildEstOperativo();document.body.dataset.rendered='true';</script></body></html>

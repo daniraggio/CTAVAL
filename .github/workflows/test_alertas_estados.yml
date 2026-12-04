@@ -1,0 +1,39 @@
+name: Verificar alertas y PDF de estados
+
+on:
+  push:
+    paths:
+      - scripts/alertas_estados.py
+      - scripts/estado_operativo_pdf.html
+      - tests/test_alertas_estados.py
+      - tests/render_states_pdf.py
+      - .github/workflows/test_alertas_estados.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar dependencias de prueba
+        run: |
+          pip install requests xlrd==2.0.1 playwright pypdf pyyaml
+          playwright install --with-deps chromium
+      - name: Verificar filtros, adjunto y continuidad del correo ante fallas
+        run: python -m unittest discover -s tests -p test_alertas_estados.py -v
+      - name: Generar PDF completo con los datos del repositorio sin enviar correo
+        run: python tests/render_states_pdf.py --output "$RUNNER_TEMP/Estados_operativos_Alto_Valle.pdf"
+      - name: Guardar PDF de prueba
+        uses: actions/upload-artifact@v4
+        with:
+          name: estados-operativos-pdf-prueba
+          path: ${{ runner.temp }}/Estados_operativos_Alto_Valle.pdf
+          if-no-files-found: error
+          retention-days: 7

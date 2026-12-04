@@ -2,6 +2,7 @@ import copy
 import importlib.util
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -56,6 +57,101 @@ def report():
 class StateAlertsTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 12, 3, 8, tzinfo=alerts.ARG)
+        self.pdf = b"%PDF-1.4\n" + b"test" * 400
+        self.renderer = patch.object(alerts, "render_states_pdf", return_value=self.pdf).start()
+        self.addCleanup(patch.stopall)
+
+    def test_tg21_is_not_monitored_or_sent(self):
+        self.assertNotIn("AVALTG21", alerts.UNITS)
+        sample = report()
+        sample["alerts"] = [{"unit": "AVALTG21", "code": "i-i", "start": 0, "end": 24, "sources": ["ESTADO_OPE"]}]
+        store, sent = MemoryState(), []
+        self.assertEqual(alerts.deliver(sample, self.now, store, sent.append), "sin_indisponibilidades")
+        self.assertFalse(sent)
+        self.assertEqual(store.saves, 0)
+        self.renderer.assert_not_called()
+
+    def test_tg21_is_removed_when_other_units_are_unavailable(self):
+        sample = report()
+        sample["alerts"].append({"unit": "AVALTG21", "code": "i-i", "start": 0, "end": 24, "sources": ["ESTADO_OPE"]})
+        sent = []
+        alerts.deliver(sample, self.now, MemoryState(), sent.append)
+        self.assertNotIn("TG21", sent[0].get_body(preferencelist=("plain",)).get_content())
+        self.assertIn("AVALTV12", sent[0].get_body(preferencelist=("plain",)).get_content())
+
+    def test_pdf_is_attached_with_correct_mime_filename_and_cutoff(self):
+        sent, store = [], MemoryState()
+        alerts.deliver(report(), self.now, store, sent.append)
+        attachments = list(sent[0].iter_attachments())
+        self.assertEqual(len(attachments), 1)
+        self.assertEqual(attachments[0].get_content_type(), "application/pdf")
+        self.assertEqual(attachments[0].get_filename(), "Estados_operativos_Alto_Valle_2026-12-01.pdf")
+        self.assertEqual(attachments[0].get_payload(decode=True), self.pdf)
+        delivery = next(iter(store.state["deliveries"].values()))
+        self.assertEqual(delivery["pdf"]["status"], "attached")
+
+    def test_pdf_failure_does_not_prevent_mail_and_is_recorded(self):
+        self.renderer.side_effect = RuntimeError("El navegador no pudo iniciar")
+        sent, store = [], MemoryState()
+        self.assertEqual(alerts.deliver(report(), self.now, store, sent.append), "enviado")
+        self.assertFalse(list(sent[0].iter_attachments()))
+        self.assertIn("No se pudo generar el PDF", sent[0].get_content())
+        delivery = next(iter(store.state["deliveries"].values()))
+        self.assertEqual(delivery["pdf"]["status"], "failed")
+        self.assertEqual(delivery["status"], "sent")
+
+    def test_attachment_error_after_multipart_conversion_still_sends_text(self):
+        message = alerts.build_message(report(), self.now)
+        def fail(*args, **kwargs):
+            message.make_mixed()
+            raise ValueError("No se pudo adjuntar")
+        with patch.object(message, "add_attachment", side_effect=fail):
+            status = alerts.attach_states_pdf(message, report(), self.now, Path("data"))
+        self.assertEqual(status["status"], "failed")
+        self.assertFalse(message.is_multipart())
+        self.assertIn("AVALTV12", message.get_content())
+
+    def test_pdf_document_uses_local_data_correct_month_and_four_machines(self):
+        class Book:
+            datemode = 0
+            def sheet_names(self):
+                return [f"{u}-EST_REMUN" for u in alerts.UNITS]
+            def sheet_by_name(self, name):
+                sheet = FakeSheet([row(date(2026, 12, 1), ["i-s"] + ["lib"] * 23)])
+                sheet.name = name
+                return sheet
+            def release_resources(self):
+                pass
+        with patch.object(alerts.xlrd, "open_workbook", return_value=Book()):
+            html = alerts.operating_pdf_html(report(), self.now, Path("local-data"))
+        self.assertIn("Diciembre 2026", html)
+        self.assertIn("01/12/2026", html)
+        self.assertIn('"i-s"', html)
+        self.assertNotIn("TG21", html)
+        for unit in ("TG22", "TG23", "TV11", "TV12"):
+            self.assertIn(unit, html)
+        self.assertNotIn("https://", html)
+        self.assertNotIn("__OPERATING_DATA__", html)
+
+    def test_tg21_cannot_advance_the_alert_cutoff(self):
+        class Book:
+            datemode = 0
+            def sheet_names(self):
+                return [f"{u}-{s}" for u in (*alerts.UNITS, "AVALTG21") for s in alerts.SOURCES]
+            def sheet_by_name(self, name):
+                day = date(2026, 12, 9) if "TG21" in name else date(2026, 12, 8)
+                sheet = FakeSheet([row(day, ["i-i"] * 24 if "TG21" in name else ["lib"] * 24)])
+                sheet.name = name
+                return sheet
+            def release_resources(self):
+                pass
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "AVAL_2026_12.xls"
+            path.write_bytes(bytes.fromhex("d0cf11e0a1b11ae1"))
+            with patch.object(alerts.xlrd, "open_workbook", return_value=Book()):
+                result = alerts.analyze(Path(directory), date(2026, 12, 10))
+        self.assertEqual(result["cutoff"], "2026-12-08")
+        self.assertFalse(result["alerts"])
 
     def test_only_indisponibilities(self):
         self.assertEqual(alerts.intervals(["lib", "", "===", "cop", "arr"]), [])

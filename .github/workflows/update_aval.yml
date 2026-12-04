@@ -30,11 +30,7 @@ jobs:
       - name: Instalar dependencias
         run: |
           pip install requests playwright openpyxl xlrd==2.0.1
-          playwright install chromium
-
-      - name: Instalar dependencias opcionales del PDF
-        continue-on-error: true
-        run: pip install reportlab Pillow
+          playwright install --with-deps chromium
 
       - name: Ejecutar script de descarga
         run: python scripts/descargar_aval.py
@@ -56,8 +52,8 @@ jobs:
 
       - name: Revisar estados y alertar indisponibilidades
         env:
-          AVAL_ALERT_TO: ${{ vars.AVAL_ALERT_TO || secrets.AVAL_ALERT_TO }}
-          AVAL_ALERT_FROM: ${{ vars.AVAL_ALERT_FROM || secrets.AVAL_ALERT_FROM }}
+          AVAL_ALERT_TO: ${{ vars.AVAL_ALERT_TO }}
+          AVAL_ALERT_FROM: ${{ vars.AVAL_ALERT_FROM }}
           AVAL_DASHBOARD_URL: ${{ vars.AVAL_DASHBOARD_URL }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -73,5 +69,4 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GITHUB_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: python scripts/send_resumen.py
-
 
