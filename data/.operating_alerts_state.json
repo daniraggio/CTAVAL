@@ -50,6 +50,11 @@
         "filename": "Estados_operativos_Alto_Valle_2026-12-16.pdf",
         "bytes": 101327
       }
+    },
+    "2026-12-19:7eba495cac6e1c01a8afdc25c4bfcd0fdd671d84a14c557ca0036f7178acb54d:draggio@aconcaguaenergia.com": {
+      "status": "pending",
+      "reserved_at": "2026-12-19T11:06:13.855857-03:00",
+      "cutoff": "2026-12-17"
     }
   }
 }
